@@ -10,7 +10,7 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { computeLiveReading, SITE_ID } from "@/lib/compute-reading"
+import { computeLiveReading, siteIdFrom } from "@/lib/compute-reading"
 import { chicagoParts } from "@/lib/chicago-time"
 
 export const dynamic = "force-dynamic"
@@ -32,15 +32,17 @@ function cstMonthKey(iso: string): string {
   return `${year}-${String(month).padStart(2, "0")}`
 }
 
-export async function POST() {
+export async function POST(request: Request) {
   try {
     const supabase = createAdminClient()
+    // ?site_id=rex persists Rex's home; no parameter keeps the original site.
+    const siteId = siteIdFrom(new URL(request.url).searchParams.get("site_id"))
 
     // Enforce the locked sample interval using the most recent saved row.
     const { data: lastRows } = await supabase
       .from("computed_readings")
       .select("reading_at, accumulated_cost")
-      .eq("site_id", SITE_ID)
+      .eq("site_id", siteId)
       .order("reading_at", { ascending: false })
       .limit(1)
 
@@ -61,7 +63,7 @@ export async function POST() {
       }
     }
 
-    const bundle = await computeLiveReading()
+    const bundle = await computeLiveReading(siteId)
     const c = bundle.computed
     const w = bundle.weather
 
@@ -92,8 +94,8 @@ export async function POST() {
     }
     const accumulatedCost = Math.round((base + increment) * 10000) / 10000
 
-    const row = {
-      site_id: SITE_ID,
+    const row: Record<string, unknown> = {
+      site_id: siteId,
       reading_at: bundle.readingAt,
       return_temp_f: c.return_temp_f,
       return_rh: c.return_rh,
@@ -136,6 +138,21 @@ export async function POST() {
       live_thermal_eff_pct: c.live_thermal_eff_pct,
       rise_verdict: c.rise_verdict,
       mode_disagreements: c.mode_disagreements,
+    }
+
+    // Heat pump columns exist only after scripts/sql/2026-11-29-dual-fuel.sql
+    // runs, and only dual-fuel homes fill them. Furnace + AC homes insert
+    // exactly the same row as before.
+    if (c.heat_source === "dual_fuel_heat_pump") {
+      Object.assign(row, {
+        dual_fuel_mode: c.dual_fuel_mode,
+        hp_cop: c.hp_cop,
+        hp_cop_expected: c.hp_cop_expected,
+        hp_cop_grade: c.hp_cop_grade,
+        fuel_gallons_per_hour: c.fuel_gallons_per_hour,
+        break_even_cop: c.break_even_cop,
+        cheaper_heat_now: c.cheaper_heat_now,
+      })
     }
 
     const { error: insErr } = await supabase.from("computed_readings").insert(row)

@@ -6,13 +6,15 @@
 // =====================================================================
 
 import { NextResponse } from "next/server"
-import { computeLiveReading } from "@/lib/compute-reading"
+import { computeLiveReading, siteIdFrom } from "@/lib/compute-reading"
 
 export const dynamic = "force-dynamic"
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const bundle = await computeLiveReading()
+    // ?site_id=rex reads Rex's home; no parameter keeps the original site.
+    const siteId = siteIdFrom(new URL(request.url).searchParams.get("site_id"))
+    const bundle = await computeLiveReading(siteId)
     return NextResponse.json({
       ok: true,
       hasProfile: bundle.hasProfile,
