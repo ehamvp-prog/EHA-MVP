@@ -50,6 +50,21 @@ import {
   type ThermostatMode,
   type ThermostatStatus,
 } from "./heating/operating-mode"
+import { fuelCostPerHour, fuelUsePerHour, pricePerTherm } from "./heating/fuel"
+import {
+  classifyDualFuel,
+  heatPumpCop,
+  expectedCop,
+  gradeCop,
+  breakEvenCop,
+  cheaperHeat,
+  HEATING_FAMILY,
+  DEFAULT_HEAT_PUMP_SIGNATURE,
+  type DualFuelMode,
+  type HeatSource,
+  type CopGrade,
+  type HeatPumpSignature,
+} from "./heating/heat-pump"
 
 export interface SystemProfileInputs {
   system_tonnage?: number | null
@@ -75,6 +90,15 @@ export interface SystemProfileInputs {
   furnace_rise_max_f?: number | null
   heat_cfm?: number | null
   heat_blower_speed_tap?: string | null
+
+  // Dual-fuel heat pump sites (e.g. heat pump + propane furnace).
+  // Anything other than "dual_fuel_heat_pump" keeps the furnace + AC logic.
+  heat_source?: string | null
+  propane_price_per_gallon?: number | null
+  hp_cop_rated_47?: number | null // AHRI COP at 47 °F outdoor
+  hp_cop_rated_17?: number | null // AHRI COP at 17 °F outdoor
+  hp_blower_w?: number | null // furnace-channel watts, heat pump running alone
+  ob_energized_means?: string | null // "cool" (O, most brands) or "heat" (B)
   // Manufacturer blower chart matched to blower_model (loaded server-side).
   oem_chart?: OemChart | null
 }
@@ -134,6 +158,16 @@ export interface ComputedReading {
   // Gas burn cost while the burner is on (0 when not burning, null if unknown)
   gas_cost_per_hour: number | null
 
+  // Dual-fuel heat pump (null on furnace + AC sites)
+  heat_source: HeatSource
+  dual_fuel_mode: DualFuelMode | null
+  hp_cop: number | null
+  hp_cop_expected: number | null
+  hp_cop_grade: CopGrade | null
+  fuel_gallons_per_hour: number | null // propane only, while the burner is lit
+  break_even_cop: number | null // above this the heat pump is cheaper than the furnace
+  cheaper_heat_now: "heat_pump" | "furnace" | null
+
   // Pressure actually used for psychrometrics (live, internal)
   barometric_pressure_inhg: number | null
 
@@ -173,6 +207,9 @@ export interface ComputedReading {
     efficiencyGrade: EfficiencyGrade | null
     efficiencyNote: string | null
     riseNote: string | null
+    dualFuelNote: string | null
+    dualFuelBasis: string[]
+    copNote: string | null
     matched: ReturnType<typeof extractHvacInputs>["matched"]
   }
 }
@@ -199,6 +236,8 @@ export interface EngineOptions {
   prevSeasonMode?: SeasonMode | null
   prevRiseF?: number | null
   furnaceSignature?: FurnaceSignature | null
+  // Previous reading's dual-fuel mode (heat pump sites only).
+  prevDualFuelMode?: DualFuelMode | null
 }
 
 const CONDENSER_ON_W = 100
@@ -208,6 +247,9 @@ const COOL_DROP_MIN_F = -4
 
 const toGasType = (v: string | null | undefined): GasType | null =>
   v === "natural_gas" || v === "propane" ? v : null
+
+const toHeatSource = (v: string | null | undefined): HeatSource =>
+  v === "dual_fuel_heat_pump" ? "dual_fuel_heat_pump" : "furnace_ac"
 
 // On this site the cooling blower tap (~250 W) sits inside the default burn
 // band, so the AC's post-run coast (condenser off, blower still on cooling
@@ -270,7 +312,7 @@ export function runEngine(
   const riseF =
     inputs.supplyTempF != null && inputs.returnTempF != null ? inputs.supplyTempF - inputs.returnTempF : null
   const prevFurnaceStage = options.prevFurnaceStage ?? null
-  const furnace = guardCoolingCoast(
+  let furnace = guardCoolingCoast(
     decodeFurnaceStep(
       prevFurnaceStage,
       { furnaceWatts: inputs.furnaceWatts, condenserWatts: inputs.condenserTotalWatts, riseF },
@@ -297,8 +339,66 @@ export function runEngine(
     outdoorTempF,
     lastActiveMode: options.prevSeasonMode ?? null,
   })
+  // (b2) Dual-fuel heat pump: the condenser runs in winter too, so "condenser
+  // on" no longer means cooling. Classify first, then correct the mode.
+  const heatSource = toHeatSource(profile?.heat_source)
+  const sig = options.furnaceSignature ?? DEFAULT_FURNACE_SIGNATURE
+  const hpSig: HeatPumpSignature = {
+    ...DEFAULT_HEAT_PUMP_SIGNATURE,
+    hp_blower_w: profile?.hp_blower_w ?? null,
+    inducer_w: sig.commissioned ? sig.inducer_only_w : null,
+    ob_energized_means: profile?.ob_energized_means === "heat" ? "heat" : "cool",
+  }
+  const dual =
+    heatSource === "dual_fuel_heat_pump"
+      ? classifyDualFuel({
+          condenserWatts: inputs.condenserTotalWatts,
+          furnaceWatts: inputs.furnaceWatts,
+          riseF,
+          outdoorTempF,
+          reversingValveEnergized: inputs.reversingValveEnergized,
+          furnaceCall: inputs.furnaceCall,
+          furnaceDecoderBurnerOn: furnace.burnerOn,
+          furnaceDecoderBlowerOn: furnace.blowerOn,
+          prevMode: options.prevDualFuelMode ?? null,
+          sig: hpSig,
+        })
+      : null
+
+  if (dual && dual.compressorOn) {
+    // The furnace decoder called this a cooling blower. Restate the furnace
+    // in heat pump terms: burner lit (defrost tempering) or blower only.
+    const heatingFamily = HEATING_FAMILY.includes(dual.mode)
+    if (heatingFamily) {
+      furnace = {
+        ...furnace,
+        stage: dual.burnerOn ? "burn" : "fan_only",
+        fire: dual.burnerOn ? (sig.burn_single_w != null ? "single" : "unknown") : "unknown",
+        burnerOn: dual.burnerOn === true,
+        blowerOn: true,
+        note: dual.note,
+      }
+      mode.liveMode = "heating"
+      mode.liveSource = "sensors"
+      mode.seasonMode = "heating"
+      mode.seasonSource = "sensors"
+      mode.note = `${dual.note} System auto detects heating.`
+      // A heat pump heating (or defrosting) is not a cooling call, and the
+      // heat IS coming (or briefly paused for defrost) — not a dead furnace.
+      mode.disagreements = mode.disagreements.filter(
+        (d) => d.code !== "cool_without_call" && d.code !== "stat_heating_no_heat",
+      )
+    } else if (dual.mode === "unknown") {
+      // Don't score cooling efficiency until we know it IS cooling.
+      mode.liveMode = "unknown"
+      mode.note = dual.note
+    }
+  }
+
   const isCooling = mode.liveMode === "cooling"
   const isHeating = mode.liveMode === "heating"
+  const isHpHeat = dual?.mode === "hp_heat"
+  const isDefrost = dual?.mode === "defrost"
 
   // (c) Corroborated run-state. Blower state comes from the decoder, not the
   // 40 W test (the inducer alone exceeds 40 W with the blower off).
@@ -338,6 +438,10 @@ export function runEngine(
       confidence: "fallback",
       note: `Blower off (${furnace.stage}) — no airflow.`,
     }
+  } else if (isHpHeat) {
+    // Heat pump heating rides the same blower setting as cooling on most
+    // ECM boards (the "HP/cool" tap), not the furnace heat tap.
+    airflow = deriveAirflow({ ...airflowBase, airMode: "cool" })
   } else if (isHeating) {
     airflow = deriveAirflow({ ...airflowBase, airMode: "heat", designCfmOverride: profile?.heat_cfm ?? null })
   } else {
@@ -394,7 +498,12 @@ export function runEngine(
 
     deliveredBtuh = heatingCapacityFromAirSide(airflow.cfm, returnState, inputs.supplyTempF).deliveredBtuh
 
-    if (furnace.burnerOn) {
+    if (furnace.burnerOn && isDefrost) {
+      // Furnace tempering a defrost: the coil is pulling heat OUT of the air
+      // at the same time, so delivered ÷ input is not the furnace's
+      // efficiency. Count the fuel; don't grade it.
+      gasInputBtuh = inputBtuhForFire(furnace.fire, commissioning).inputBtuh
+    } else if (furnace.burnerOn) {
       gasInputBtuh = inputBtuhForFire(furnace.fire, commissioning).inputBtuh
       thermalEffPct = liveThermalEfficiencyPct(deliveredBtuh, gasInputBtuh)
       const rise = checkTemperatureRise(riseF, commissioning.rise_min_f, commissioning.rise_max_f)
@@ -408,13 +517,41 @@ export function runEngine(
     }
   }
 
-  // (g) Gas cost: input BTU/h -> therms/h -> $/h. 0 when the burner is off.
-  const gasRate = profile?.gas_rate_per_therm ?? null
-  const gasCostPerHour = furnace.burnerOn
-    ? gasInputBtuh != null && gasRate != null
-      ? (gasInputBtuh / 100000) * gasRate
-      : null
-    : 0
+  // (f) Heat pump heating: delivered heat ÷ electricity = COP.
+  let hpCop: number | null = null
+  let hpCopExpected: number | null = null
+  let hpCopGrade: CopGrade | null = null
+  let copNote: string | null = null
+  if (isHpHeat) {
+    deliveredBtuh = heatingCapacityFromAirSide(airflow.cfm, returnState, inputs.supplyTempF).deliveredBtuh
+    hpCop = heatPumpCop(deliveredBtuh, inputs.totalWatts)
+    hpCopExpected = expectedCop(outdoorTempF, profile?.hp_cop_rated_47, profile?.hp_cop_rated_17)
+    const g = gradeCop(hpCop, hpCopExpected)
+    hpCopGrade = g.grade
+    copNote = g.note
+  }
+
+  // (g) Fuel cost: input BTU/h -> therms/h -> $/h. 0 when the burner is off.
+  // Propane is priced per gallon and never at the Kansas Gas Service rate;
+  // a propane profile with no gallon price falls back to the legacy
+  // per-therm field so older propane setups keep working.
+  const gasType = toGasType(profile?.gas_type)
+  const propanePerGallon = profile?.propane_price_per_gallon ?? null
+  const fuelPrices =
+    gasType === "propane" && propanePerGallon != null
+      ? { propanePerGallon }
+      : { gasRatePerTherm: profile?.gas_rate_per_therm ?? null }
+  const fuelTypeForPrice = gasType === "propane" && propanePerGallon != null ? "propane" : "natural_gas"
+  const gasCostPerHour = fuelCostPerHour(furnace.burnerOn, gasInputBtuh, fuelTypeForPrice, fuelPrices)
+  const fuelGallonsPerHour =
+    furnace.burnerOn && gasType === "propane" ? (fuelUsePerHour(gasInputBtuh, "propane")?.gallonsPerHour ?? null) : null
+
+  // (h) Dual-fuel money check: is the heat pump cheaper than the furnace
+  // right now, at this hour's electric rate?
+  const fuelPerTherm = pricePerTherm(fuelTypeForPrice, fuelPrices)
+  const afueRated = profile?.furnace_afue_rated_pct ?? null
+  const beCop = dual ? breakEvenCop(cost.rate_per_kwh, fuelPerTherm, afueRated) : null
+  const cheaper = dual ? cheaperHeat(hpCop, cost.rate_per_kwh, fuelPerTherm, afueRated) : null
 
   return {
     reading_at: readingAt,
@@ -462,6 +599,15 @@ export function runEngine(
     cost_per_hour: cost.cost_per_hour,
     gas_cost_per_hour: gasCostPerHour,
 
+    heat_source: heatSource,
+    dual_fuel_mode: dual?.mode ?? null,
+    hp_cop: hpCop,
+    hp_cop_expected: hpCopExpected,
+    hp_cop_grade: hpCopGrade,
+    fuel_gallons_per_hour: fuelGallonsPerHour,
+    break_even_cop: beCop,
+    cheaper_heat_now: cheaper?.cheaper ?? null,
+
     barometric_pressure_inhg: liveP,
 
     outdoor_temp_f: outdoorTempF,
@@ -496,6 +642,9 @@ export function runEngine(
       efficiencyGrade,
       efficiencyNote,
       riseNote,
+      dualFuelNote: dual?.note ?? null,
+      dualFuelBasis: dual?.basis ?? [],
+      copNote,
       matched: inputs.matched,
     },
   }
