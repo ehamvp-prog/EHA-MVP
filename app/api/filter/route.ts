@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { validateCapture, daysSince } from "@/lib/filter/health"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
@@ -21,7 +22,7 @@ type FilterEvent = {
 // series for a future trend read).
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const siteId = searchParams.get("site_id") ?? SITE_ID
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
     const { data, error } = await supabase
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}))
-    const siteId: string = body.site_id ?? SITE_ID
+    const siteId: string = await viewSiteId(request, body.site_id)
     const floor = Number(body.floor_static_inwc)
     const fresh = Number(body.fresh_static_inwc)
     const note: string | null = typeof body.note === "string" && body.note.trim() ? body.note.trim() : null

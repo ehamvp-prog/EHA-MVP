@@ -10,7 +10,7 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { chicagoParts, chicagoChartWindow, type ChartView } from "@/lib/chicago-time"
 
 export const dynamic = "force-dynamic"
@@ -44,6 +44,7 @@ const CHI_DAY = new Intl.DateTimeFormat("en-CA", {
 const chicagoDate = (ts: string): string => CHI_DAY.format(new Date(ts))
 
 export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
     const { searchParams } = new URL(request.url)
@@ -61,7 +62,7 @@ export async function GET(request: Request) {
 
     const [rangeRes, monthsRes, bucketRes] = await Promise.all([
       supabase.rpc("savings_range", {
-        p_site_id: SITE_ID,
+        p_site_id: siteId,
         p_from: fromISO,
         p_to: toISO,
         p_grain: grain,
@@ -69,13 +70,13 @@ export async function GET(request: Request) {
       supabase
         .from("energy_monthly")
         .select("month_local")
-        .eq("site_id", SITE_ID)
+        .eq("site_id", siteId)
         .order("month_local", { ascending: false }),
       // Per-action-type split over the same window. Aggregated in Postgres
       // (<=4 rows), so the four savings mechanisms can be shown as separate
       // contributors instead of one blended net.
       supabase.rpc("savings_by_action", {
-        p_site_id: SITE_ID,
+        p_site_id: siteId,
         p_from: fromISO,
         p_to: toISO,
       }),

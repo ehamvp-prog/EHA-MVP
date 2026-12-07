@@ -10,7 +10,7 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { chicagoParts, chicagoChartWindow, type ChartView } from "@/lib/chicago-time"
 import { seer2ConversionFactor } from "@/lib/engine/seer2"
 
@@ -39,6 +39,7 @@ const r0 = (v: number | string | null): number | null =>
   v == null ? null : Math.round(Number(v))
 
 export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
     const { searchParams } = new URL(request.url)
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
 
     const [segRes, monthsRes, profRes, outdoorRes] = await Promise.all([
       supabase.rpc("efficiency_segments", {
-        p_site_id: SITE_ID,
+        p_site_id: siteId,
         p_from: fromISO,
         p_to: toISO,
         p_segments: segments,
@@ -63,14 +64,14 @@ export async function GET(request: Request) {
       supabase
         .from("energy_monthly")
         .select("month_local")
-        .eq("site_id", SITE_ID)
+        .eq("site_id", siteId)
         .order("month_local", { ascending: false }),
       // Equipment-class-aware factor that converts live EER → measured SEER2,
       // so the band is directly comparable to the rated SEER2 nameplate line.
       supabase
         .from("system_profile")
         .select("equipment_class, seer2_conversion_factor")
-        .eq("site_id", SITE_ID)
+        .eq("site_id", siteId)
         .maybeSingle(),
       // Outdoor temperature on the SAME Chicago segment scheme, so we can
       // overlay it aligned to each efficiency bucket by (day_local, seg_index).

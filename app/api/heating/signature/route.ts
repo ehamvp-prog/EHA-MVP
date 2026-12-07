@@ -18,6 +18,7 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 30
@@ -61,9 +62,10 @@ function mode(values: number[], bin = 2): number | null {
   return [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   const supabase = createAdminClient()
-  const { data, error } = await supabase.from("system_profile").select("furnace_signature").eq("site_id", SITE_ID).maybeSingle()
+  const { data, error } = await supabase.from("system_profile").select("furnace_signature").eq("site_id", siteId).maybeSingle()
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true, signature: data?.furnace_signature ?? null })
 }

@@ -7,7 +7,7 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
@@ -22,7 +22,8 @@ function chicagoToday(d = new Date()): string {
   }).format(d)
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
 
@@ -35,7 +36,7 @@ export async function GET() {
     const { data, error } = await supabase
       .from("energy_daily")
       .select("day_local, cost")
-      .eq("site_id", SITE_ID)
+      .eq("site_id", siteId)
       .gte("day_local", cutoff)
       .lte("day_local", today)
     if (error) throw error

@@ -8,16 +8,18 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { applyControl, getFreshAccessToken, MAX_FAN_MINUTES, NestRateLimitError } from "@/lib/nest/client"
 import { isFanSchedule } from "@/lib/nest/fan-schedule"
 
 export const dynamic = "force-dynamic"
 
-export async function GET() {
+export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   const { data, error } = await createAdminClient()
     .from("system_profile")
     .select("fan_schedule, fan_schedule_last_start")
-    .eq("site_id", SITE_ID)
+    .eq("site_id", siteId)
     .maybeSingle()
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
   return NextResponse.json({

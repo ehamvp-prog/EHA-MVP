@@ -7,13 +7,21 @@ import {
   NestAuthError,
   NestRateLimitError,
 } from "@/lib/nest/client"
+import { viewSiteId } from "@/lib/site"
+import { SITE_ID } from "@/lib/compute-reading"
 
 export const dynamic = "force-dynamic"
 
 // Server-side only. Reads the stored refresh token, mints a fresh access
 // token, calls the SDM API, and returns thermostat state. The client polls
 // this at most every 5 minutes (see the Nest card SWR config).
-export async function GET() {
+export async function GET(request: Request) {
+  // The Nest belongs to the original house. While the dashboard toggle is on
+  // another house, report "no thermostat here" so the Nest card hides itself
+  // and nothing on that house's view can control this thermostat.
+  if ((await viewSiteId(request)) !== SITE_ID) {
+    return NextResponse.json({ ok: true, configured: false, connected: false, thermostat: null })
+  }
   if (!nestConfigured()) {
     return NextResponse.json({ ok: true, configured: false, connected: false, thermostat: null })
   }

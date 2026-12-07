@@ -20,7 +20,7 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { chicagoTodayISO } from "@/lib/chicago-time"
 
 export const dynamic = "force-dynamic"
@@ -95,6 +95,7 @@ function fitLine(pts: { x: number; y: number }[]) {
 }
 
 export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const mode = new URL(request.url).searchParams.get("mode") === "cooling" ? "cooling" : "heating"
     const supabase = createAdminClient()
@@ -102,7 +103,7 @@ export async function GET(request: Request) {
     const { data, error } = await supabase
       .from("weather_load_days")
       .select("day_local, run_minutes, avg_indoor_f, avg_outdoor_f, delta_t_f, delivered_btu, indoor_hours, outdoor_hours")
-      .eq("site_id", SITE_ID)
+      .eq("site_id", siteId)
       .eq("mode", mode)
       .gte("day_local", since)
       .order("day_local", { ascending: true })
@@ -162,7 +163,7 @@ export async function GET(request: Request) {
 
     // Nonstop point, hour by hour: the outdoor temp at which the system runs
     // the whole hour. This is what the household actually feels.
-    const { data: bins } = await supabase.rpc("weather_load_hourly", { p_mode: mode, p_site: SITE_ID, p_days: 150 })
+    const { data: bins } = await supabase.rpc("weather_load_hourly", { p_mode: mode, p_site: siteId, p_days: 150 })
     const hourNonstop = hourlyNonstop((bins ?? []) as HourBin[], mode)
 
     // The line drawn on the chart, in outdoor temps.

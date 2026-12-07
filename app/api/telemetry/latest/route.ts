@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic"
 //  - history: most recent raw rows across all devices (for the feed)
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const siteId = searchParams.get("site_id") ?? "default"
+  const siteId = await viewSiteId(request)
   const historyLimit = Math.min(Number(searchParams.get("history") ?? 40), 200)
 
   try {

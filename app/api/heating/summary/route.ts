@@ -12,7 +12,7 @@
 import { NextResponse } from "next/server"
 import { withOemChart } from "@/lib/airflow/oem-chart"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { chicagoParts, chicagoWallClockToUtc } from "@/lib/chicago-time"
 import { expectedSteadyStateBand, seasonalDeliveredEfficiencyPct } from "@/lib/engine/heating/afue"
 
@@ -35,7 +35,8 @@ type CycleRow = {
 const n = (v: number | string | null | undefined): number | null =>
   v == null || !Number.isFinite(Number(v)) ? null : Number(v)
 
-export async function GET() {
+export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
     const now = new Date()
@@ -52,7 +53,7 @@ export async function GET() {
       supabase
         .from("heat_cycles")
         .select("started_at, burn_seconds, ignitions, short_cycle, gas_input_btu, delivered_btu, avg_rise_f, gas_cost_usd")
-        .eq("site_id", SITE_ID)
+        .eq("site_id", siteId)
         .gte("started_at", seasonStart.toISOString())
         .order("started_at", { ascending: true })
         .limit(5000),
@@ -61,9 +62,9 @@ export async function GET() {
         .select(
           "furnace_afue_rated_pct, furnace_condensing, furnace_rise_min_f, furnace_rise_max_f, gas_rate_per_therm, furnace_input_low_fire_btuh, furnace_input_high_fire_btuh, furnace_input_nameplate_btuh, furnace_signature, heat_cfm, blower_model, blower_type",
         )
-        .eq("site_id", SITE_ID)
+        .eq("site_id", siteId)
         .maybeSingle(),
-      supabase.from("heating_decode_state").select("updated_at, last_sample_at, open_cycle").eq("site_id", SITE_ID).maybeSingle(),
+      supabase.from("heating_decode_state").select("updated_at, last_sample_at, open_cycle").eq("site_id", siteId).maybeSingle(),
     ])
     if (cyclesRes.error) throw new Error(cyclesRes.error.message)
 

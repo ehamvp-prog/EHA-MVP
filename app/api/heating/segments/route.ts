@@ -9,7 +9,7 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { chicagoParts, chicagoChartWindow, chicagoTodayISO, type ChartView } from "@/lib/chicago-time"
 import { expectedSteadyStateBand } from "@/lib/engine/heating/afue"
 
@@ -25,6 +25,7 @@ const r1 = (v: number | null) => (v == null ? null : Math.round(v * 10) / 10)
 type Agg = { eff: number[]; rise: number[]; burnS: number; cycles: number }
 
 export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
     const { searchParams } = new URL(request.url)
@@ -43,17 +44,17 @@ export async function GET(request: Request) {
       supabase
         .from("heat_cycles")
         .select("started_at, burn_seconds, live_eff_pct, avg_rise_f")
-        .eq("site_id", SITE_ID)
+        .eq("site_id", siteId)
         .gte("started_at", fromISO)
         .lt("started_at", toISO)
         .order("started_at", { ascending: true })
         .limit(5000),
       // Months that have any furnace cycles, for the month picker.
-      supabase.from("heat_cycles").select("started_at").eq("site_id", SITE_ID).order("started_at", { ascending: false }).limit(5000),
+      supabase.from("heat_cycles").select("started_at").eq("site_id", siteId).order("started_at", { ascending: false }).limit(5000),
       supabase
         .from("system_profile")
         .select("furnace_afue_rated_pct, furnace_condensing, furnace_rise_min_f, furnace_rise_max_f")
-        .eq("site_id", SITE_ID)
+        .eq("site_id", siteId)
         .maybeSingle(),
     ])
     if (cycRes.error) throw new Error(cycRes.error.message)

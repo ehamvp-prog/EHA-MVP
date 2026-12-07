@@ -6,18 +6,19 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
-export async function GET() {
+export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const db = createAdminClient()
     const since = new Date(Date.now() - 3 * 3600_000).toISOString()
     const { data, error } = await db
       .from("automation_journal")
       .select("occurred_at, action_type, trigger_reason, command_sent")
-      .eq("site_id", SITE_ID)
+      .eq("site_id", siteId)
       .in("action_type", ["comfort_adjust", "evaluation", "recommendation"])
       .gte("occurred_at", since)
       .order("occurred_at", { ascending: false })

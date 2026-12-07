@@ -8,12 +8,13 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { chicagoMonthStartISO } from "@/lib/chicago-time"
 
 export const dynamic = "force-dynamic"
 
-export async function GET() {
+export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
     const monthStart = chicagoMonthStartISO()
@@ -21,7 +22,7 @@ export async function GET() {
     const { data, error } = await supabase
       .from("savings_monthly")
       .select("month_local, net_savings_usd, gross_savings_usd, costs_usd, actions, unmeasurable_actions")
-      .eq("site_id", SITE_ID)
+      .eq("site_id", siteId)
       .eq("month_local", monthStart)
       .maybeSingle()
     if (error) throw error

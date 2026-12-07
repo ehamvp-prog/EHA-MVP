@@ -14,7 +14,7 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
@@ -28,14 +28,15 @@ type Row = {
   explanation: string | null
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
 
     const { data, error } = await supabase
       .from("savings_events")
       .select("id, occurred_at, action_type, measured_savings_usd, confidence, limiting_factors, explanation")
-      .eq("site_id", SITE_ID)
+      .eq("site_id", siteId)
       .order("occurred_at", { ascending: false })
       .limit(500)
     if (error) throw error

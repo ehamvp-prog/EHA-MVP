@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { learnedTargetFromCaptures, type Capture } from "@/lib/comfort/ring"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
 // GET: the auditable capture log + the current learned target derived from it.
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const siteId = searchParams.get("site_id") ?? "default"
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
     const { data, error } = await supabase
@@ -34,7 +35,7 @@ export async function GET(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
-    const siteId = searchParams.get("site_id") ?? "default"
+    const siteId = await viewSiteId(request)
     const supabase = createAdminClient()
 
     // Find the most recent capture for this site.
@@ -94,7 +95,7 @@ export async function DELETE(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}))
-    const siteId: string = body.site_id ?? "default"
+    const siteId: string = await viewSiteId(request, body.site_id)
     const tempF = Number(body.temp_f)
     const rh = Number(body.rh)
     const source = body.source === "nest" ? "nest" : "sensor"
