@@ -20,7 +20,7 @@ var HUM_ID = 100
 var VOLT_ID = 100
 // Transducer full scale: 10 V = this many inches of water column.
 // Set it to match the range the transducer is jumpered/ordered for.
-var TRANSDUCER_FULL_SCALE_INWC = 2.0
+var TRANSDUCER_FULL_SCALE_INWC = 2.007 // Rex's XKFY-001-V10: 0-500 Pa = 0-2.007 in. wc
 var EVERY_SECONDS = 10
 // ---------------------------------------------------------------------
 
