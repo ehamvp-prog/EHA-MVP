@@ -2,8 +2,8 @@
 // POST /api/pilot/settings
 // Saves the homeowner's simple settings on their own comfort_profile row:
 //   comfort temp -> heat_target_f (existing column)
-//   away temp, alerts on/off, who gets texted -> the three columns added by
-//   scripts/sql/2026-12-06-pilot-settings.sql (must be run first).
+//   away temp -> away_heat_target_f (added by scripts/sql/2026-12-06-per-house-mirror.sql)
+// Phone notifications are turned on and off through /api/pilot/push.
 // =====================================================================
 
 import { NextResponse } from "next/server"
@@ -33,19 +33,6 @@ export async function POST(request: Request) {
     if (t == null) return NextResponse.json({ ok: false, error: "Away temp must be 50 to 85." }, { status: 400 })
     update.away_heat_target_f = t
   }
-  if ("alertsEnabled" in body) update.alerts_enabled = body.alertsEnabled === true
-  if ("contacts" in body) {
-    if (!Array.isArray(body.contacts)) return NextResponse.json({ ok: false, error: "contacts must be a list" }, { status: 400 })
-    update.alert_contacts = (body.contacts as Record<string, unknown>[])
-      .map((c) => ({
-        name: String(c?.name ?? "").trim().slice(0, 60),
-        phone: String(c?.phone ?? "").replace(/[^\d+()\-. ]/g, "").trim().slice(0, 20),
-        on: c?.on !== false,
-      }))
-      .filter((c) => c.name || c.phone)
-      .slice(0, 5)
-  }
-
   const { error } = await createAdminClient().from("comfort_profile").upsert(update, { onConflict: "site_id" })
   if (error) {
     const missing = /column .* does not exist|schema cache/i.test(error.message)

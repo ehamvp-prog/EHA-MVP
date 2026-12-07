@@ -27,7 +27,7 @@ import {
   type FurnaceStage,
 } from "@/lib/engine/heating/furnace-sequence"
 
-const SITE_ID = "default"
+const DEFAULT_SITE_ID = "default"
 const PAGE_SIZE = 1000
 // Raw telemetry is kept 14 days; the first run starts there.
 const BACKFILL_DAYS = 14
@@ -110,12 +110,12 @@ function newCycle(at: string): OpenCycle {
   }
 }
 
-function cycleRow(c: OpenCycle, gasRate: number | null, commissioned: boolean) {
+function cycleRow(siteId: string, c: OpenCycle, gasRate: number | null, commissioned: boolean) {
   const hasBurn = c.burn_s > 0
   const gas = hasBurn && c.gas_known && c.gas_btu > 0 ? c.gas_btu : null
   const delivered = hasBurn && c.delivered_known && c.delivered_btu > 0 ? c.delivered_btu : null
   return {
-    site_id: SITE_ID,
+    site_id: siteId,
     started_at: c.started_at,
     ended_at: c.ended_at,
     burn_seconds: Math.round(c.burn_s),
@@ -135,7 +135,8 @@ function cycleRow(c: OpenCycle, gasRate: number | null, commissioned: boolean) {
   }
 }
 
-export async function runHeatingDecode(opts: { deadlineMs?: number; maxPages?: number } = {}): Promise<DecodeResult> {
+export async function runHeatingDecode(opts: { deadlineMs?: number; maxPages?: number; siteId?: string } = {}): Promise<DecodeResult> {
+  const SITE_ID = opts.siteId ?? DEFAULT_SITE_ID
   const supabase = createAdminClient()
   const stopAt = Date.now() + (opts.deadlineMs ?? 20000)
   const maxPages = opts.maxPages ?? 25
@@ -150,7 +151,10 @@ export async function runHeatingDecode(opts: { deadlineMs?: number; maxPages?: n
   const signature = parseSignature((profile as { furnace_signature?: unknown } | null)?.furnace_signature)
   const commissioned = signature?.commissioned === true
   const gasRateRaw = (profile as { gas_rate_per_therm?: number | string | null } | null)?.gas_rate_per_therm
-  const gasRate = gasRateRaw == null ? null : Number(gasRateRaw)
+  // Propane homes: $/gallon -> $/therm (91,500 BTU per gallon), same math.
+  const p = profile as { gas_type?: string | null; propane_price_per_gallon?: number | string | null } | null
+  const propaneRate = p?.gas_type === "propane" && p.propane_price_per_gallon != null ? Number(p.propane_price_per_gallon) / 0.915 : null
+  const gasRate = propaneRate ?? (gasRateRaw == null ? null : Number(gasRateRaw))
 
   let lastId: number | null = state?.last_telemetry_id != null ? Number(state.last_telemetry_id) : null
   let prevStage: FurnaceStage | null = (state?.last_stage as FurnaceStage | null) ?? null
@@ -200,7 +204,7 @@ export async function runHeatingDecode(opts: { deadlineMs?: number; maxPages?: n
   const closeCycle = () => {
     if (!cur) return
     // Keep real burns and failed ignitions; drop stray purge-only blips.
-    if (cur.burn_s > 0 || cur.ignitions > 0) closed.push(cycleRow(cur, gasRate, commissioned))
+    if (cur.burn_s > 0 || cur.ignitions > 0) closed.push(cycleRow(SITE_ID, cur, gasRate, commissioned))
     cur = null
   }
 

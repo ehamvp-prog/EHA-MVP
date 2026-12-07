@@ -237,11 +237,8 @@ function Panel({ tab, s }: { tab: Tab; s: PilotSummary }) {
 function Settings({ s, onBack, onSaved }: { s: PilotSummary; onBack: () => void; onSaved: () => void }) {
   const [comfort, setComfort] = useState(s.settings.comfortF ?? 70)
   const [away, setAway] = useState(s.settings.awayF ?? 64)
-  const [alerts, setAlerts] = useState(s.settings.alertsEnabled)
-  const [contacts, setContacts] = useState(s.settings.contacts)
-  const [adding, setAdding] = useState(false)
-  const [nm, setNm] = useState("")
-  const [ph, setPh] = useState("")
+  const [notif, setNotif] = useState(s.settings.notificationsOn)
+  const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState("")
   const save = async (patch: Record<string, unknown>) => {
     setMsg("")
@@ -259,6 +256,54 @@ function Settings({ s, onBack, onSaved }: { s: PilotSummary; onBack: () => void;
       const v = Math.max(50, Math.min(85, away + d))
       setAway(v)
       save({ awayF: v })
+    }
+  }
+  // Turns phone notifications on (asks the phone's permission, then
+  // subscribes this device) or off (unsubscribes this device).
+  const toggleNotif = async () => {
+    setMsg("")
+    setBusy(true)
+    try {
+      if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+        setMsg("This phone can't get notifications from a browser tab. Add the app to your home screen first, then turn this on.")
+        return
+      }
+      const reg = await navigator.serviceWorker.register("/sw.js")
+      await navigator.serviceWorker.ready
+      if (notif) {
+        const sub = await reg.pushManager.getSubscription()
+        if (sub) {
+          await fetch("/api/pilot/push", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ site_id: s.site, unsubscribe: sub.endpoint }) })
+          await sub.unsubscribe()
+        }
+        setNotif(false)
+        onSaved()
+        return
+      }
+      const cfg = await fetch("/api/pilot/push").then((r) => r.json())
+      if (!cfg.ready || !cfg.publicKey) {
+        setMsg("Notifications aren't switched on for the app yet. Elevate is setting that up.")
+        return
+      }
+      const perm = await Notification.requestPermission()
+      if (perm !== "granted") {
+        setMsg("Notifications are blocked for this app in your phone's settings.")
+        return
+      }
+      const key = Uint8Array.from(atob(cfg.publicKey.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(cfg.publicKey.length / 4) * 4, "=")), (c) => c.charCodeAt(0))
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
+      const r = await fetch("/api/pilot/push", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ site_id: s.site, subscription: sub.toJSON() }) })
+      const j = await r.json().catch(() => ({}))
+      if (!j.ok) {
+        setMsg(j.error ?? "Couldn't turn notifications on.")
+        return
+      }
+      setNotif(true)
+      onSaved()
+    } catch {
+      setMsg("Couldn't turn notifications on.")
+    } finally {
+      setBusy(false)
     }
   }
   const signOut = async () => {
@@ -302,75 +347,15 @@ function Settings({ s, onBack, onSaved }: { s: PilotSummary; onBack: () => void;
             </div>
           ))}
         </div>
-        <p className="pv-sec">Alerts</p>
+        <p className="pv-sec">Notifications</p>
         <div className="pv-list">
           <div className="pv-row">
             <p>
-              Text me about problems
-              <small>Freeze risk, no heat, dirty filter</small>
+              Phone notifications
+              <small>Freeze risk, sensors offline, restricted airflow</small>
             </p>
-            <button
-              type="button"
-              className="pv-sw"
-              role="switch"
-              aria-checked={alerts}
-              aria-label="Alerts"
-              onClick={() => {
-                setAlerts(!alerts)
-                save({ alertsEnabled: !alerts })
-              }}
-            />
+            <button type="button" className="pv-sw" role="switch" aria-checked={notif} aria-label="Phone notifications" disabled={busy} onClick={toggleNotif} />
           </div>
-          {contacts.map((c, i) => (
-            <div key={i} className="pv-row">
-              <div className="pv-who">
-                <span className="pv-av">{(c.name || "?").slice(0, 1).toUpperCase()}</span>
-                <p>
-                  {c.name || "No name"}
-                  <small>{c.phone}</small>
-                </p>
-              </div>
-              <button
-                type="button"
-                className="pv-x"
-                onClick={() => {
-                  const next = contacts.filter((_, j) => j !== i)
-                  setContacts(next)
-                  save({ contacts: next })
-                }}
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-          {adding ? (
-            <form
-              className="pv-row"
-              style={{ flexWrap: "wrap" }}
-              onSubmit={(ev) => {
-                ev.preventDefault()
-                if (!nm.trim() && !ph.trim()) return
-                const next = [...contacts, { name: nm.trim(), phone: ph.trim(), on: true }].slice(0, 5)
-                setContacts(next)
-                setAdding(false)
-                setNm("")
-                setPh("")
-                save({ contacts: next })
-              }}
-            >
-              <input className="pv-in" style={{ marginTop: 0 }} id="pv-cname" placeholder="Name" value={nm} onChange={(e) => setNm(e.target.value)} />
-              <input className="pv-in" style={{ marginTop: 0 }} id="pv-cphone" type="tel" placeholder="Mobile number" value={ph} onChange={(e) => setPh(e.target.value)} />
-              <button type="submit" className="pv-add">
-                Save
-              </button>
-            </form>
-          ) : contacts.length < 5 ? (
-            <div className="pv-row">
-              <button type="button" className="pv-add" onClick={() => setAdding(true)}>
-                + Add someone to text
-              </button>
-            </div>
-          ) : null}
         </div>
         <p className="pv-sec">Thermostat</p>
         <div className="pv-list">

@@ -77,6 +77,7 @@ export async function ingestWeather(opts?: {
 
   const nowISO = new Date().toISOString()
   const rows = hours.map((h) => ({
+    site_id: siteId,
     hour_utc: h.hour_utc,
     outdoor_temp_f: h.outdoor_temp_f,
     outdoor_rh: h.outdoor_rh,
@@ -89,7 +90,13 @@ export async function ingestWeather(opts?: {
   let upserted = 0
   for (let i = 0; i < rows.length; i += 500) {
     const batch = rows.slice(i, i + 500)
-    const { error } = await supabase.from("weather_observations").upsert(batch, { onConflict: "hour_utc" })
+    let { error } = await supabase.from("weather_observations").upsert(batch, { onConflict: "site_id,hour_utc" })
+    // Before the per-house weather update (scripts/sql/2026-12-06-per-house-mirror.sql)
+    // is run, the table is keyed by hour only: keep the original house working.
+    if (error && siteId === SITE_ID && /constraint|site_id/i.test(error.message)) {
+      const legacy = batch.map(({ site_id: _drop, ...rest }) => rest)
+      ;({ error } = await supabase.from("weather_observations").upsert(legacy, { onConflict: "hour_utc" }))
+    }
     if (error) return { ok: false, error: `upsert failed: ${error.message}`, hoursUpserted: upserted }
     upserted += batch.length
   }

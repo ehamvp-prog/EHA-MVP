@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { runHeatingDecode } from "@/lib/heating/decode"
+import { allSiteIds } from "@/lib/site-list"
 
 export const dynamic = "force-dynamic"
 export const maxDuration = 60
@@ -23,8 +24,17 @@ export async function POST(request: Request) {
   }
 
   try {
+    // The original house first, exactly as before; then every other house
+    // (Rex's), so furnace cycles are recorded for each one.
     const result = await runHeatingDecode()
-    return NextResponse.json(result)
+    const others: Record<string, unknown> = {}
+    for (const siteId of (await allSiteIds()).filter((id) => id !== "default")) {
+      others[siteId] = await runHeatingDecode({ siteId, deadlineMs: 8000, maxPages: 10 }).catch((err) => ({
+        ok: false,
+        error: err instanceof Error ? err.message : "decode failed",
+      }))
+    }
+    return NextResponse.json({ ...result, sites: others })
   } catch (err) {
     const message = err instanceof Error ? err.message : "decode failed"
     console.log("[heating] decode failed:", message)

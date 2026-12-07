@@ -76,6 +76,9 @@ export async function GET(request: Request) {
       // Outdoor temperature on the SAME Chicago segment scheme, so we can
       // overlay it aligned to each efficiency bucket by (day_local, seg_index).
       supabase.rpc("outdoor_segments", {
+        // Only pass the house when it isn't the original one, so this works
+        // the same before and after the per-house weather update is run.
+        ...(siteId !== "default" ? { p_site: siteId } : {}),
         p_from: fromISO,
         p_to: toISO,
         p_segments: segments,

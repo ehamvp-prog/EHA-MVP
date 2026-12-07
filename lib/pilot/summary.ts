@@ -73,9 +73,8 @@ export interface PilotSummary {
   settings: {
     comfortF: number | null
     awayF: number | null
-    alertsEnabled: boolean
-    contacts: { name: string; phone: string; on: boolean }[]
-    savedColumns: boolean
+    notificationsOn: boolean
+    phones: number
   }
   thermostat: { brand: string; connected: boolean }
 }
@@ -264,19 +263,15 @@ export async function buildPilotSummary(site: string): Promise<PilotSummary> {
     insights.push({ tone: "info", text: `The house was in its comfort range ${inRangePct}% of today.` })
   if (live && insights.length === 0) insights.push({ tone: "good", text: "Everything looks normal today." })
 
-  const alertsEnabled = comfortRow.alerts_enabled !== false
-  const contactsRaw = Array.isArray(comfortRow.alert_contacts) ? (comfortRow.alert_contacts as Row[]) : []
-  const contacts = contactsRaw
-    .map((x) => ({ name: String(x.name ?? "").slice(0, 60), phone: String(x.phone ?? "").slice(0, 20), on: x.on !== false }))
-    .filter((x) => x.name || x.phone)
-    .slice(0, 5)
+  const notificationsOn = comfortRow.notifications_enabled === true
+  const pushCount = Array.isArray(comfortRow.push_subscriptions) ? (comfortRow.push_subscriptions as unknown[]).length : 0
 
   const automations: Automation[] = [
     ...(isDual
       ? [{ name: "Smart switchover", detail: "Tracks which heat is cheaper every minute. Takes control once the thermostat is connected.", state: "needs_thermostat" as const }]
       : []),
-    { name: "Filter watch", detail: "Watches static pressure for a loading filter.", state: "watching" },
-    { name: "Freeze watch", detail: "Watches for the house dropping below 50°.", state: alertsEnabled ? "watching" : "off" },
+    { name: "Filter watch", detail: "Sends a phone alert when static pressure says the filter is loading.", state: notificationsOn ? "watching" : "off" },
+    { name: "Freeze watch", detail: "Sends a phone alert if the house drops below 50°.", state: notificationsOn ? "watching" : "off" },
     { name: "Away setback", detail: "Drops to your away temp when the house is empty.", state: "needs_thermostat" },
   ]
 
@@ -358,9 +353,8 @@ export async function buildPilotSummary(site: string): Promise<PilotSummary> {
     settings: {
       comfortF: heatT,
       awayF: num(comfortRow.away_heat_target_f),
-      alertsEnabled,
-      contacts,
-      savedColumns: "alerts_enabled" in comfortRow || "away_heat_target_f" in comfortRow,
+      notificationsOn,
+      phones: pushCount,
     },
     thermostat: { brand: site === "default" ? "Nest" : "Honeywell", connected: site === "default" },
   }

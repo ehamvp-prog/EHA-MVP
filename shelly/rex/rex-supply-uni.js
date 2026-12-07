@@ -55,7 +55,7 @@ function inputState(id, invert) {
 function tick() {
   var t = Shelly.getComponentStatus("temperature", TEMP_ID)
   var h = Shelly.getComponentStatus("humidity", HUM_ID)
-  var body = { device_id: DEVICE_ID, device_type: "supply", site_id: SITE_ID }
+  var body = { device_id: DEVICE_ID, device_type: "dht22", site_id: SITE_ID }
   if (t && typeof t.tF === "number") body.supply_temp_f = t.tF
   if (h && typeof h.rh === "number") body.supply_rh = h.rh
   var ob = inputState(OB_INPUT, OB_INVERT)

@@ -199,14 +199,16 @@ async function overcoolStreakStartMs(db: Db, nowMs: number): Promise<number | nu
 // Latest outdoor temperature + humidity (within the last 3 hours).
 async function latestOutdoor(db: Db): Promise<{ tempF: number | null; rh: number | null }> {
   const since = new Date(Date.now() - 3 * 3600_000).toISOString()
-  const { data } = await db
-    .from("weather_observations")
-    .select("outdoor_temp_f, outdoor_rh")
-    .gte("hour_utc", since)
-    .not("outdoor_temp_f", "is", null)
-    .order("hour_utc", { ascending: false })
-    .limit(1)
-    .maybeSingle()
+  // Weather is kept per house; the automation drives the original house's
+  // Nest, so read that house's weather. (Falls back to the old shared list
+  // until the per-house weather update has been run.)
+  const q = (perHouse: boolean) => {
+    let b = db.from("weather_observations").select("outdoor_temp_f, outdoor_rh").gte("hour_utc", since)
+    if (perHouse) b = b.eq("site_id", "default")
+    return b.not("outdoor_temp_f", "is", null).order("hour_utc", { ascending: false }).limit(1).maybeSingle()
+  }
+  let { data, error } = await q(true)
+  if (error) ({ data, error } = await q(false))
   const n = (v: unknown) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v))
   return { tempF: n(data?.outdoor_temp_f), rh: n(data?.outdoor_rh) }
 }
