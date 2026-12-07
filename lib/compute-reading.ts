@@ -13,8 +13,21 @@ import { getWeatherByLatLon, type WeatherResult } from "@/lib/weather"
 import { nestConfigured, getCachedHvacStatus, getCachedThermostatMode } from "@/lib/nest/client"
 import type { FurnaceStage, FurnaceSignature } from "@/lib/engine/heating/furnace-sequence"
 import type { SeasonMode, ThermostatMode } from "@/lib/engine/heating/operating-mode"
+import type { DualFuelMode } from "@/lib/engine/heating/heat-pump"
 
+// The original bench site (Josh's house). Other homes post telemetry with
+// their own site_id (Rex's: "rex") and get their own system_profile row.
 export const SITE_ID = "default"
+
+// Only the home the Nest is linked to may read its cached status. Any other
+// site must never borrow that thermostat's HEATING/COOLING.
+const NEST_SITE_ID = "default"
+
+/** site_id from a request, limited to safe characters; falls back to "default". */
+export function siteIdFrom(raw: string | null | undefined): string {
+  const v = (raw ?? "").trim().toLowerCase()
+  return /^[a-z0-9_-]{1,40}$/.test(v) ? v : SITE_ID
+}
 
 // system_profile.furnace_signature is jsonb. Accept it when the bands the
 // decoder can't do without are real numbers (others may be null, plus the
@@ -52,14 +65,14 @@ export interface ComputeBundle {
  * live weather -> temperature-conditioned baseline -> engine.
  * Pure read; performs no writes.
  */
-export async function computeLiveReading(): Promise<ComputeBundle> {
+export async function computeLiveReading(siteId: string = SITE_ID): Promise<ComputeBundle> {
   const supabase = createAdminClient()
   const readingAt = new Date().toISOString()
 
   const { data: profileRow } = await supabase
     .from("system_profile")
     .select("*")
-    .eq("site_id", SITE_ID)
+    .eq("site_id", siteId)
     .maybeSingle()
   // Attach the manufacturer blower chart for the entered model, if the library has it.
   const profile = await withOemChart(supabase, profileRow as Record<string, unknown> | null)
@@ -67,7 +80,7 @@ export async function computeLiveReading(): Promise<ComputeBundle> {
   const { data: rows, error } = await supabase
     .from("telemetry")
     .select("device_id, device_type, payload, recorded_at, received_at")
-    .eq("site_id", SITE_ID)
+    .eq("site_id", siteId)
     .order("received_at", { ascending: false })
     .limit(500)
 
@@ -95,7 +108,7 @@ export async function computeLiveReading(): Promise<ComputeBundle> {
   const { data: history } = await supabase
     .from("computed_readings")
     .select("outdoor_temp_f, live_eer")
-    .eq("site_id", SITE_ID)
+    .eq("site_id", siteId)
     .not("live_eer", "is", null)
     .order("reading_at", { ascending: false })
     .limit(2000)
@@ -107,13 +120,20 @@ export async function computeLiveReading(): Promise<ComputeBundle> {
 
   // Previous reading's coil delta-T and static, used to detect a DECAYING
   // (off-cycle) trend so residual coil cooling is not flagged as a fault.
-  const { data: prevRow } = await supabase
+  // dual_fuel_mode only exists once the dual-fuel migration has run, and only
+  // matters on heat pump sites — don't ask for it anywhere else.
+  const isDualFuel = (profile as { heat_source?: string | null } | null)?.heat_source === "dual_fuel_heat_pump"
+  const prevCols = isDualFuel
+    ? "return_temp_f, supply_temp_f, static_pressure_inwc, furnace_stage, season_mode, dual_fuel_mode"
+    : "return_temp_f, supply_temp_f, static_pressure_inwc, furnace_stage, season_mode"
+  const { data: prevData } = await supabase
     .from("computed_readings")
-    .select("return_temp_f, supply_temp_f, static_pressure_inwc, furnace_stage, season_mode")
-    .eq("site_id", SITE_ID)
+    .select(prevCols)
+    .eq("site_id", siteId)
     .order("reading_at", { ascending: false })
     .limit(1)
     .maybeSingle()
+  const prevRow = prevData as Record<string, unknown> | null
   const prevReturn = (prevRow?.return_temp_f as number | null) ?? null
   const prevSupply = (prevRow?.supply_temp_f as number | null) ?? null
   const prevCoolingDeltaF =
@@ -123,6 +143,9 @@ export async function computeLiveReading(): Promise<ComputeBundle> {
   const prevStaticInWc = (prevRow?.static_pressure_inwc as number | null) ?? null
   const prevFurnaceStage = (prevRow?.furnace_stage as FurnaceStage | null) ?? null
   const prevSeasonMode = (prevRow?.season_mode as SeasonMode | null) ?? null
+  const prevDualFuelMode = isDualFuel
+    ? ((prevRow?.dual_fuel_mode as DualFuelMode | null) ?? null)
+    : null
 
   const furnaceSignature = parseFurnaceSignature(
     (profile as { furnace_signature?: unknown } | null)?.furnace_signature,
@@ -130,8 +153,9 @@ export async function computeLiveReading(): Promise<ComputeBundle> {
 
   // Authoritative thermostat on/off mode, read from the fresh cache only
   // (no SDM API call here — keeps Nest out of the compute hot path).
-  const hvacStatus = nestConfigured() ? await getCachedHvacStatus() : null
-  const thermostatMode: ThermostatMode = nestConfigured()
+  const useNest = siteId === NEST_SITE_ID && nestConfigured()
+  const hvacStatus = useNest ? await getCachedHvacStatus() : null
+  const thermostatMode: ThermostatMode = useNest
     ? ((await getCachedThermostatMode()) as ThermostatMode)
     : null
 
@@ -149,6 +173,7 @@ export async function computeLiveReading(): Promise<ComputeBundle> {
     prevSeasonMode,
     prevRiseF,
     furnaceSignature,
+    prevDualFuelMode,
   })
 
   return {

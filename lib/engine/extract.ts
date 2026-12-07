@@ -35,6 +35,9 @@ export interface HvacInputs {
   supplyTempF: number | null
   supplyRh: number | null
   staticInWc: number | null
+  // Thermostat-wire relays (dual-fuel heat pump sites). null = not wired.
+  reversingValveEnergized: boolean | null // O/B
+  furnaceCall: boolean | null // W1
   matched: {
     condenserLegs: string[]
     blower: string | null
@@ -55,6 +58,15 @@ function num(...vals: unknown[]): number | null {
 }
 
 const has = (s: string, ...keys: string[]) => keys.some((k) => s.toLowerCase().includes(k))
+
+function bool(...vals: unknown[]): boolean | null {
+  for (const v of vals) {
+    if (typeof v === "boolean") return v
+    if (v === 1 || v === "1" || v === "true" || v === "on") return true
+    if (v === 0 || v === "0" || v === "false" || v === "off") return false
+  }
+  return null
+}
 
 const cToF = (c: number | null) => (c == null ? null : (c * 9) / 5 + 32)
 
@@ -124,12 +136,20 @@ export function extractHvacInputs(devices: LatestDevice[]): HvacInputs {
   let supply: { id: string; t: number | null; h: number | null } | null = null
   let ret: { id: string; t: number | null; h: number | null } | null = null
   let staticDev: { id: string; v: number | null } | null = null
+  let reversingValveEnergized: boolean | null = null
+  let furnaceCall: boolean | null = null
 
   for (const d of devices) {
     const id = d.device_id ?? ""
     const type = d.device_type ?? ""
     const p = d.payload ?? {}
     const tag = `${id} ${type}`
+
+    // Thermostat-wire relays can ride along on any device's payload.
+    const ob = bool(p.ob_energized, p.reversing_valve_energized)
+    if (ob != null) reversingValveEnergized = ob
+    const w1 = bool(p.w1_call, p.furnace_call)
+    if (w1 != null) furnaceCall = w1
 
     const looksCondenser =
       has(tag, "cond", "compressor", "outdoor") ||
@@ -198,6 +218,8 @@ export function extractHvacInputs(devices: LatestDevice[]): HvacInputs {
     supplyTempF: supply?.t ?? null,
     supplyRh: supply?.h ?? null,
     staticInWc: staticDev?.v ?? null,
+    reversingValveEnergized,
+    furnaceCall,
     matched: {
       condenserLegs: condenser ? [condenser.id] : [],
       blower: blower?.id ?? null,
