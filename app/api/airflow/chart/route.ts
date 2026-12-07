@@ -7,20 +7,21 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { loadOemChart, fillRatingsFromChart } from "@/lib/airflow/oem-chart"
 import { chartTaps, resolveTap, tapSourceLabel } from "@/lib/engine/oem-table"
 
 export const dynamic = "force-dynamic"
 
-export async function GET() {
+export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   const supabase = createAdminClient()
   const { data: p, error } = await supabase
     .from("system_profile")
     .select(
       "blower_model, blower_type, blower_speed_tap, heat_blower_speed_tap, heat_cfm, furnace_input_nameplate_btuh, furnace_afue_rated_pct, furnace_rise_min_f, furnace_rise_max_f",
     )
-    .eq("site_id", SITE_ID)
+    .eq("site_id", siteId)
     .maybeSingle()
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
   const model = (p?.blower_model as string | null) ?? null

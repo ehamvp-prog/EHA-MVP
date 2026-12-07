@@ -35,6 +35,6 @@ insert into system_profile (
 select
   'rex', 'dual_fuel_heat_pump', 3, 400, 'heat_pump',
   'propane', null,           -- propane $/gal from Rex's latest delivery ticket
-  88000, 80, false,           -- check the furnace rating plate on install day
+  null, null, false,          -- furnace input BTU and AFUE: fill from Rex's own rating plate on install day
   'cool'                      -- O wire = cool on most brands; 'heat' if it's a B (Rheem/Ruud)
 where not exists (select 1 from system_profile where site_id = 'rex');

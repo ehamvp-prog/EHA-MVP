@@ -42,7 +42,7 @@ function tick() {
   }
   send({
     device_id: DEVICE_ID,
-    device_type: "furnace",
+    device_type: "shelly_em_ahu",
     site_id: SITE_ID,
     blower_watts: em.act_power,
     voltage: em.voltage,

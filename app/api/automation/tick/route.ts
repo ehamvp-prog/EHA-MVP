@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server"
 import { runAutomationTick } from "@/lib/automation/engine"
 import { ingestWeather } from "@/lib/weather-ingest"
+import { allSiteIds } from "@/lib/site-list"
+import { runPilotAlerts } from "@/lib/pilot/alerts"
 import { runFanSchedule } from "@/lib/nest/fan-schedule"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -43,12 +45,19 @@ export async function POST(request: Request) {
     // weather ingest keeps weather_observations current going forward (and
     // backfills any recent gap) on the same 5-minute cron, independent of
     // whether any automation is enabled. A weather failure never fails the tick.
-    const [result, weather] = await Promise.all([
+    const [result, weather, , alerts] = await Promise.all([
       runAutomationTick(),
       ingestWeather().catch((err) => ({
         ok: false as const,
         error: err instanceof Error ? err.message : "weather ingest failed",
       })),
+      // Every other house's weather too (its own location), so each house's
+      // outdoor history and charts match the original's. Never fails the tick.
+      allSiteIds()
+        .then((ids) => Promise.all(ids.filter((id) => id !== "default").map((siteId) => ingestWeather({ siteId }).catch(() => null))))
+        .catch(() => null),
+      // Homeowner phone alerts (houses that turned notifications on).
+      runPilotAlerts().catch((err) => ({ sent: 0, error: err instanceof Error ? err.message : "alerts failed" })),
     ])
     if (!weather.ok) console.log("[v0] weather ingest (tick) skipped:", weather.error)
     // Fan schedule runs after the automation so the two never send Nest
@@ -58,7 +67,7 @@ export async function POST(request: Request) {
       action: null,
       detail: err instanceof Error ? err.message : "fan schedule failed",
     }))
-    return NextResponse.json({ ok: true, ...result, weather, fan })
+    return NextResponse.json({ ok: true, ...result, weather, fan, alerts })
   } catch (err) {
     console.log("[v0] automation tick failed:", err instanceof Error ? err.message : err)
     return NextResponse.json(

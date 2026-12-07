@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getWeatherByLatLon } from "@/lib/weather"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
@@ -8,7 +9,7 @@ export const dynamic = "force-dynamic"
 // latest outdoor observation from the National Weather Service.
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const siteId = searchParams.get("site_id") ?? "default"
+  const siteId = await viewSiteId(request)
 
   try {
     const supabase = createAdminClient()

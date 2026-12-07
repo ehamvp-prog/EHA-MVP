@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
@@ -7,7 +8,7 @@ export const dynamic = "force-dynamic"
 // "What we did for you" card. The automation engine writes rows server-side.
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const siteId = searchParams.get("site_id") ?? "default"
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
     const { data, error } = await supabase

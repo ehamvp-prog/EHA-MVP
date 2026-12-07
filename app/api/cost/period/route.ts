@@ -15,7 +15,7 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
@@ -39,6 +39,7 @@ function chicagoTodayParts(d = new Date()): { year: number; month: number; day: 
 }
 
 export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
     const { searchParams } = new URL(request.url)
@@ -67,17 +68,17 @@ export async function GET(request: Request) {
       // Hourly spend aggregated in Postgres over the dense energy_minutes ledger.
       // Returns <=24 rows, so PostgREST's 1,000-row response cap can never drop
       // daytime hours the way fetching raw minute rows + summing in JS did.
-      supabase.rpc("hourly_energy_for_day", { p_site_id: SITE_ID, p_day: anchor }),
+      supabase.rpc("hourly_energy_for_day", { p_site_id: siteId, p_day: anchor }),
       supabase
         .from("energy_daily")
         .select("day_local, cost")
-        .eq("site_id", SITE_ID)
+        .eq("site_id", siteId)
         .gte("day_local", monthStart)
         .lte("day_local", monthEnd),
       supabase
         .from("energy_monthly")
         .select("month_local")
-        .eq("site_id", SITE_ID)
+        .eq("site_id", siteId)
         .order("month_local", { ascending: false }),
     ])
     if (hourlyRes.error) throw hourlyRes.error

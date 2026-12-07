@@ -8,6 +8,7 @@ import { WeatherPanel } from "./weather-panel"
 import { HistoryFeed } from "./history-feed"
 import { PerformancePanel } from "./performance-panel"
 import { HomeView } from "./home-view"
+import { SiteToggle } from "./site-toggle"
 import { freshness } from "@/lib/telemetry-format"
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json())
@@ -60,7 +61,9 @@ export function Dashboard() {
             System Dashboard
           </h1>
         </div>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-4">
+          {/* House toggle (signed-in admin only): your house or a pilot home. */}
+          <SiteToggle />
           {/* View toggle: Home vs Tech. Instant, no reload. */}
           <div
             className="flex items-center rounded-full border border-border bg-card p-0.5"

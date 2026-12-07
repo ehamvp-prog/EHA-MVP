@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { geocodeZip } from "@/lib/weather"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
@@ -58,7 +59,7 @@ const BOOL_FIELDS = [
 // GET: read the full installer profile for this home.
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const siteId = searchParams.get("site_id") ?? "default"
+  const siteId = await viewSiteId(request)
 
   try {
     const supabase = createAdminClient()
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}))
-    const siteId: string = body.site_id ?? "default"
+    const siteId: string = await viewSiteId(request, body.site_id)
 
     const update: Record<string, unknown> = {
       site_id: siteId,

@@ -8,6 +8,7 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { fetchKgsCostOfGas, KGS_COST_OF_GAS_URL } from "@/lib/gas/kgs"
 
 export const dynamic = "force-dynamic"
@@ -35,9 +36,10 @@ function shape(p: Record<string, unknown> | null) {
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   const supabase = createAdminClient()
-  const { data, error } = await supabase.from("system_profile").select(COLS).eq("site_id", SITE_ID).maybeSingle()
+  const { data, error } = await supabase.from("system_profile").select(COLS).eq("site_id", siteId).maybeSingle()
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 })
   return NextResponse.json({ ok: true, ...shape(data as Record<string, unknown> | null) })
 }

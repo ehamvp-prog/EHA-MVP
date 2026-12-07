@@ -29,9 +29,15 @@ Those go into Rex's `furnace_signature` and `hp_blower_w`. Until they are in,
 the furnace burn and the defrost-with-furnace numbers are flagged
 "uncommissioned".
 
-## After the PR is approved
+## After the PRs are approved
 
-1. Run `scripts/sql/2026-11-29-dual-fuel.sql` in Supabase (adds nullable
-   columns + Rex's profile row).
-2. Add a second cron call: `POST /api/compute/persist?site_id=rex` every minute.
-3. Live view for Rex: `GET /api/compute/live?site_id=rex`.
+1. Run `scripts/sql/2026-11-29-dual-fuel.sql` in Supabase (heat pump columns +
+   Rex's profile row; fill the furnace rating-plate numbers on install day).
+2. Run `scripts/sql/2026-12-06-per-house-mirror.sql` (per-house weather,
+   homeowner settings and phone notifications, Rex's background jobs).
+3. Merge. Rex's readings then fill every dashboard screen (house toggle) and
+   his own app at /my-home.
+
+The scripts send the same device types as the original house (`dht22`,
+`dht22_static`, `shelly_em_ahu`, `shelly_em_condenser`), so the minute
+rollups, cost ledger and furnace decoder treat both houses the same way.

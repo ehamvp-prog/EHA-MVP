@@ -64,6 +64,11 @@ export async function POST(request: Request) {
     }
 
     const bundle = await computeLiveReading(siteId)
+    // Another house with no sensors reporting yet (e.g. before install day):
+    // save nothing, so its history starts with real readings.
+    if (siteId !== "default" && bundle.deviceCount === 0) {
+      return NextResponse.json({ ok: true, persisted: false, reason: "no_devices" })
+    }
     const c = bundle.computed
     const w = bundle.weather
 

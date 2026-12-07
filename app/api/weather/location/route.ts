@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { geocodeZip } from "@/lib/weather"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
 // GET: read the currently saved weather location (from system_profile).
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const siteId = searchParams.get("site_id") ?? "default"
+  const siteId = await viewSiteId(request)
 
   try {
     const supabase = createAdminClient()
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}))
-    const siteId: string = body.site_id ?? "default"
+    const siteId: string = await viewSiteId(request, body.site_id)
     const zip: string = String(body.zip ?? "").trim()
 
     if (!/^\d{5}$/.test(zip)) {

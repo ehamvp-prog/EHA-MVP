@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { viewSiteId } from "@/lib/site"
 
 export const dynamic = "force-dynamic"
 
@@ -23,7 +24,7 @@ function modeFromTriple(t: Triple): AutomationMode {
 // GET: current toggle state + resolved mode for this home.
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url)
-  const siteId = searchParams.get("site_id") ?? "default"
+  const siteId = await viewSiteId(request)
 
   try {
     const supabase = createAdminClient()
@@ -55,7 +56,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => ({}))
-    const siteId: string = body.site_id ?? "default"
+    const siteId: string = await viewSiteId(request, body.site_id)
     const flags: Triple = {
       manual: Boolean(body.manual),
       comfort: Boolean(body.comfort),

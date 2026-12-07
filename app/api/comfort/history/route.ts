@@ -10,7 +10,7 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { comfortContext, loadComfortModel, deriveBandCached } from "@/lib/comfort/load"
 import { scoreAgainstBand, type ComfortBand } from "@/lib/comfort/model"
 import { chicagoMonthIndex } from "@/lib/chicago-time"
@@ -26,7 +26,8 @@ function monthOfDay(dayIso: string): number {
 type DayRow = { day: string; avg_temp_f: number | string | null; avg_rh: number | string | null }
 type HourRow = { hour: number; avg_temp_f: number | string | null; avg_rh: number | string | null }
 
-export async function GET() {
+export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
 
@@ -37,7 +38,7 @@ export async function GET() {
     // stays comparable across the whole day without a nightly sawtooth.
     const nowMonth = chicagoMonthIndex()
     const baseCtx = { month: nowMonth, blower_on: false, night: false }
-    const { inputs, band: nowBand } = await loadComfortModel(supabase, SITE_ID, baseCtx)
+    const { inputs, band: nowBand } = await loadComfortModel(supabase, siteId, baseCtx)
     const happyConstant = nowBand.happyNumber
 
     // Comfort Score's clothing assumption is seasonal, so the daily series may
@@ -46,8 +47,8 @@ export async function GET() {
       month0 === nowMonth ? nowBand : deriveBandCached(inputs, { month: month0, blower_on: false, night: false })
 
     const [daily, hourly] = await Promise.all([
-      supabase.rpc("daily_indoor_history", { p_site_id: SITE_ID, p_days: 31 }),
-      supabase.rpc("hourly_indoor_today", { p_site_id: SITE_ID }),
+      supabase.rpc("daily_indoor_history", { p_site_id: siteId, p_days: 31 }),
+      supabase.rpc("hourly_indoor_today", { p_site_id: siteId }),
     ])
     if (daily.error) throw daily.error
     if (hourly.error) throw hourly.error

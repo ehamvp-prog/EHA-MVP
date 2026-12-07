@@ -10,7 +10,7 @@
 
 import { NextResponse } from "next/server"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { SITE_ID } from "@/lib/compute-reading"
+import { viewSiteId } from "@/lib/site"
 import { loadComfortModel, deriveBandCached } from "@/lib/comfort/load"
 import { scoreAgainstBand, type ComfortBand, type ModelInputs } from "@/lib/comfort/model"
 import { chicagoParts, chicagoChartWindow, chicagoMonthIndex, type ChartView } from "@/lib/chicago-time"
@@ -46,6 +46,7 @@ const num = (v: number | string | null): number | null =>
   v == null ? null : Math.round(Number(v) * 10) / 10
 
 export async function GET(request: Request) {
+  const siteId = await viewSiteId(request)
   try {
     const supabase = createAdminClient()
     const { searchParams } = new URL(request.url)
@@ -65,21 +66,21 @@ export async function GET(request: Request) {
 
     const [segRes, model, monthsRes, anchorRes] = await Promise.all([
       supabase.rpc("indoor_segments", {
-        p_site_id: SITE_ID,
+        p_site_id: siteId,
         p_from: fromISO,
         p_to: toISO,
         p_segments: segments,
       }),
       // Unified comfort model (inputs + resolved constraints + derived band).
-      loadComfortModel(supabase, SITE_ID, nowCtx),
+      loadComfortModel(supabase, siteId, nowCtx),
       supabase
         .from("energy_monthly")
         .select("month_local")
-        .eq("site_id", SITE_ID)
+        .eq("site_id", siteId)
         .order("month_local", { ascending: false }),
       // Anchor timeline for the SAME window → drives the Happy Number step line.
       supabase.rpc("happy_anchor_history", {
-        p_site_id: SITE_ID,
+        p_site_id: siteId,
         p_from: fromISO,
         p_to: toISO,
       }),

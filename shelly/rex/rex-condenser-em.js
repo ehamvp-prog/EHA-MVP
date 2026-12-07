@@ -47,7 +47,7 @@ function tick() {
   }
   send({
     device_id: DEVICE_ID,
-    device_type: "condenser",
+    device_type: "shelly_em_condenser",
     site_id: SITE_ID,
     condenser_total_watts: em.act_power,
     voltage: em.voltage,
